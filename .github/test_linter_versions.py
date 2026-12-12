@@ -37,7 +37,8 @@ class TestLockedHooks(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
-        self.root = Path(temporary.name)
+        self.root = Path(temporary.name) / "child"
+        self.root.mkdir()
         for name in ("uv.lock", "pyproject.toml"):
             shutil.copyfile(ROOT / name, self.root / name)
         packages = tomllib.loads((self.root / "uv.lock").read_text())["package"]
@@ -47,7 +48,7 @@ class TestLockedHooks(unittest.TestCase):
         self.decoy = self.root / "decoy"
         self.decoy.mkdir()
 
-    def run_hook(self, tool, version):
+    def run_hook(self, tool, version, *, selectors=None):
         return subprocess.run(
             ["bash", ROOT / ".github/run-locked.sh", tool, "sample file"],
             cwd=self.root,
@@ -58,6 +59,7 @@ class TestLockedHooks(unittest.TestCase):
                 "UV_NO_CONFIG": "true",
                 "UV_CACHE_DIR": str(self.root / "cache"),
                 "OBSERVED": f"{tool} {version}",
+                **(selectors or {}),
             },
             capture_output=True,
             text=True,
@@ -117,3 +119,54 @@ class TestLockedHooks(unittest.TestCase):
         self.assertIn("uv.lock", missing.stderr)
         self.assertFalse(lock.exists())
         self.assertFalse(self.marker.exists())
+
+    def test_parent_project_cannot_mask_stale_or_missing_root_metadata(self):
+        venv.EnvBuilder(symlinks=True, with_pip=False).create(self.environment)
+        binary = self.environment / "bin" / "pytest"
+        binary.write_text('#!/bin/bash\nset -euo pipefail\necho "$1" > called\n')
+        binary.chmod(0o700)
+        parent = self.root.parent
+        project = '[project]\nname = "parent"\nversion = "1.0"\nrequires-python = ">=3.12"\n'
+        (parent / "pyproject.toml").write_text(project)
+        subprocess.run(
+            ["uv", "lock", "--offline", "--no-build", "--no-python-downloads"],
+            cwd=parent,
+            env={
+                "PATH": os.environ["PATH"],
+                "HOME": str(parent),
+                "UV_NO_CONFIG": "true",
+                "UV_PYTHON": str(self.environment / "bin" / "python"),
+                "UV_CACHE_DIR": str(parent / "cache"),
+            },
+            capture_output=True,
+            check=True,
+            timeout=20,
+        )
+        inherited = {"UV_PROJECT": str(parent)}
+        match = self.run_hook("pytest", "", selectors=inherited)
+        self.assertEqual(match.returncode, 0, match.stderr)
+        self.assertEqual(self.marker.read_text(), "sample file\n")
+        self.marker.unlink()
+        manifest = self.root / "pyproject.toml"
+        lock = self.root / "uv.lock"
+        before = lock.read_bytes()
+        manifest.write_text(project.replace('"parent"', '"child"'))
+        for selector in ("UV_PROJECT", "UV_WORKING_DIR"):
+            self.marker.unlink(missing_ok=True)
+            with self.subTest(selector=selector):
+                result = self.run_hook("pytest", "", selectors={selector: str(parent)})
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("needs to be updated", result.stderr)
+                self.assertFalse(self.marker.exists())
+                self.assertEqual(lock.read_bytes(), before)
+        shutil.copyfile(ROOT / manifest.name, manifest)
+        for missing, selectors in ((manifest, {}), (manifest, inherited), (lock, inherited)):
+            self.marker.unlink(missing_ok=True)
+            missing.unlink()
+            with self.subTest(missing=missing.name, selectors=selectors):
+                result = self.run_hook("pytest", "", selectors=selectors)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(missing.name, result.stderr)
+                self.assertFalse(self.marker.exists())
+                self.assertFalse(missing.exists())
+            shutil.copyfile(ROOT / missing.name, missing)

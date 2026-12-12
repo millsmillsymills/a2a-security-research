@@ -3,6 +3,14 @@ set -euo pipefail
 
 tool=$1
 shift
+for metadata in pyproject.toml uv.lock; do
+	if [[ ! -f $metadata ]]; then
+		printf 'Missing %s in %s. Restore the project files before running hooks.\n' \
+			"$metadata" "$PWD" >&2
+		exit 1
+	fi
+done
+
 environment=${UV_PROJECT_ENVIRONMENT:-.venv}
 if [[ $environment != /* ]]; then
 	environment=$PWD/$environment
@@ -13,7 +21,8 @@ if [[ ! -f $environment/pyvenv.cfg || ! -x $bin/python || ! -x $bin/$tool ]]; th
 	exit 1
 fi
 
-uv lock --check --offline --no-build --no-python-downloads --python "$bin/python"
+uv lock --check --directory "$PWD" --project "$PWD" \
+	--offline --no-build --no-python-downloads --python "$bin/python"
 export VIRTUAL_ENV="$environment"
 export PATH="$bin:$PATH"
 
