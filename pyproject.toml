@@ -27,4 +27,4 @@ select = ["E", "F", "I", "UP", "B"]
 
 [tool.pytest.ini_options]
 addopts = "-q"
-testpaths = ["pocs"]
+testpaths = ["pocs", ".github/test_linter_versions.py"]

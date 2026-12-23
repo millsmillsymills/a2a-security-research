@@ -19,14 +19,16 @@ jobs:
         with:
           enable-cache: true
           python-version: "3.12"
-      - run: uv sync --frozen
-      - run: uv run ruff check .
-      - run: uv run ruff format --check .
-      - run: uv run ty check
-      - run: uv run pytest
-      - run: uv run pip-audit
-      - run: uv run zizmor --offline .github/
+      - run: uv sync --locked
+      - run: uv run --no-sync ruff check .
+      - run: uv run --no-sync ruff format --check .
+      - run: uv run --no-sync ty check
+      - run: uv run --no-sync pytest
+      - run: uv run --no-sync pip-audit
+      - run: uv run --no-sync zizmor --offline .github/
       - run: make demo
+        env:
+          UV_NO_SYNC: "true"
 
   workflow-lint:
     runs-on: ubuntu-latest

@@ -1,15 +1,27 @@
 repos:
-  - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.15.17
+  - repo: local
     hooks:
       - id: ruff
+        name: ruff check
+        entry: bash .github/run-locked.sh ruff check --force-exclude
         args: [--fix]
+        language: system
+        types_or: [python, pyi, jupyter]
+        require_serial: true
       - id: ruff-format
-  - repo: https://github.com/zizmorcore/zizmor-pre-commit
-    rev: v1.26.1
-    hooks:
+        name: ruff format
+        entry: bash .github/run-locked.sh ruff format --force-exclude
+        language: system
+        types_or: [python, pyi, jupyter]
+        require_serial: true
       - id: zizmor
+        name: zizmor
+        entry: bash .github/run-locked.sh zizmor
         args: [--offline]
+        language: system
+        types: [yaml]
+        files: (\.github/(workflows/.*|dependabot.ya?ml))|(action\.ya?ml)$
+        require_serial: true
   - repo: https://github.com/rhysd/actionlint
     rev: v1.7.12
     hooks:
@@ -18,13 +30,13 @@ repos:
     hooks:
       - id: ty
         name: ty check
-        entry: uv run ty check
+        entry: bash .github/run-locked.sh ty check
         language: system
         pass_filenames: false
         types: [python]
       - id: pytest
         name: pytest
-        entry: uv run pytest
+        entry: bash .github/run-locked.sh pytest
         language: system
         pass_filenames: false
         always_run: true
